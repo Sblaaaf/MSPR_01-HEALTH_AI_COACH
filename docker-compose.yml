@@ -1,0 +1,95 @@
+services:
+  # --- 1. BASE DE DONNÉES ---
+  db:
+    image: postgres:15
+    container_name: healthai_db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword
+      POSTGRES_DB: healthai
+    ports:
+      - "5432:5432"
+    networks:
+      - healthai_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d healthai"]
+      interval: 10s
+      retries: 5
+
+  # --- 2. SCRIPT ETL (Injection des données) ---
+  etl:
+    build: ./backend-api/services/etl
+    container_name: healthai_etl
+    environment:
+      - DATABASE_URL=postgresql://admin:adminpassword@db:5432/healthai
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - healthai_network
+
+  # --- 3. MICROSERVICES BACKEND ---
+  auth_service:
+    build: ./backend-api/services/auth
+    container_name: healthai_auth
+    environment:
+      - DATABASE_URL=postgresql://admin:adminpassword@db:5432/healthai
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - healthai_network
+
+  meal_service:
+    build: ./backend-api/services/meal
+    container_name: healthai_meal
+    environment:
+      - DATABASE_URL=postgresql://admin:adminpassword@db:5432/healthai
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - healthai_network
+
+  kcal_service:
+    build: ./backend-api/services/kcal
+    container_name: healthai_kcal
+    networks:
+      - healthai_network
+
+  # --- 4. GATEWAY API (Point d'entrée unique) ---
+  gateway_api:
+    build: ./backend-api/services/gateway
+    container_name: healthai_gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - AUTH_SERVICE_URL=http://auth_service:8000
+      - MEAL_SERVICE_URL=http://meal_service:8000
+      - KCAL_SERVICE_URL=http://kcal_service:8000
+    depends_on:
+      - auth_service
+      - meal_service
+      - kcal_service
+    networks:
+      - healthai_network
+
+  # --- 5. FRONTEND NEXT.JS ---
+  frontend:
+    build: 
+      context: ./frontend-app
+    container_name: healthai_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NEXTAUTH_URL=http://localhost:3000
+      - NEXTAUTH_SECRET=master_secret_key_123
+    depends_on:
+      - gateway_api
+    networks:
+      - healthai_network
+
+networks:
+  healthai_network:
+    driver: bridge
