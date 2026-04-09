@@ -1,27 +1,31 @@
 services:
   # --- 1. BASE DE DONNÉES ---
   db:
-    image: postgres:15
+    image: postgres:16-alpine
     container_name: healthai_db
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: adminpassword
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: healthai
     ports:
       - "5432:5432"
     networks:
       - healthai_network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d healthai"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d healthai"]
       interval: 10s
       retries: 5
 
-  # --- 2. SCRIPT ETL (Injection des données) ---
+  # --- 2. SCRIPT ETL ---
   etl:
     build: ./backend-api/services/etl
     container_name: healthai_etl
     environment:
-      - DATABASE_URL=postgresql://admin:adminpassword@db:5432/healthai
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=healthai
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
     depends_on:
       db:
         condition: service_healthy
@@ -33,7 +37,11 @@ services:
     build: ./backend-api/services/auth
     container_name: healthai_auth
     environment:
-      - DATABASE_URL=postgresql://admin:adminpassword@db:5432/healthai
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=healthai
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
     depends_on:
       db:
         condition: service_healthy
@@ -44,7 +52,11 @@ services:
     build: ./backend-api/services/meal
     container_name: healthai_meal
     environment:
-      - DATABASE_URL=postgresql://admin:adminpassword@db:5432/healthai
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=healthai
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
     depends_on:
       db:
         condition: service_healthy
@@ -57,16 +69,17 @@ services:
     networks:
       - healthai_network
 
-  # --- 4. GATEWAY API (Point d'entrée unique) ---
+  # --- 4. GATEWAY API ---
   gateway_api:
     build: ./backend-api/services/gateway
     container_name: healthai_gateway
     ports:
       - "8000:8000"
     environment:
-      - AUTH_SERVICE_URL=http://auth_service:8000
-      - MEAL_SERVICE_URL=http://meal_service:8000
-      - KCAL_SERVICE_URL=http://kcal_service:8000
+      # Les vrais ports révélés par votre fichier !
+      - AUTH_SERVICE_URL=http://auth_service:8004
+      - MEAL_SERVICE_URL=http://meal_service:8003
+      - KCAL_SERVICE_URL=http://kcal_service:8001
     depends_on:
       - auth_service
       - meal_service
